@@ -1,0 +1,18 @@
+{
+  "name": "tool-compressor",
+  "version": "0.1.0",
+  "description": "规则压缩超长工具输出（Bash/Read/大结果落盘溢出），完整原文自动落盘备份",
+  "systemPromptPath": "./SYSTEM.md",
+  "interface": {
+    "displayName": "Tool Compressor",
+    "shortDescription": "压缩超长工具结果并备份完整原文"
+  },
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "matcher": "Bash|Read|Grep",
+      "command": "node ./hooks/compress.mjs",
+      "timeout": 10
+    }
+  ]
+}
