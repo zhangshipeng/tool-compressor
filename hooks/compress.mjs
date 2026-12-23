@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 
 const envInt = (name, fallback) => {
   const v = Number.parseInt(process.env[name] ?? '', 10);
@@ -261,18 +262,34 @@ function tryClaimTaskFile(taskLogPath, toolCallId) {
     fs.mkdirSync(claimRoot, { recursive: true });
     const key = crypto.createHash('sha1').update(taskLogPath).digest('hex');
     const claimFile = path.join(claimRoot, `${key}.json`);
-    if (fs.existsSync(claimFile)) {
-      const prev = JSON.parse(fs.readFileSync(claimFile, 'utf8'));
-      if (prev.toolCallId === toolCallId) return true;
-      if (Date.now() - (prev.at || 0) < BASH_MTIME_WINDOW_MS) return false;
+    const now = Date.now();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const fd = fs.openSync(claimFile, 'wx');
+        try {
+          fs.writeFileSync(fd, JSON.stringify({ toolCallId, at: now }));
+        } finally {
+          fs.closeSync(fd);
+        }
+        return true;
+      } catch (err) {
+        if (err?.code !== 'EEXIST') return true;
+        let prev;
+        try {
+          prev = JSON.parse(fs.readFileSync(claimFile, 'utf8'));
+        } catch {
+          return false;
+        }
+        if (prev.toolCallId === toolCallId) return true;
+        if (now - (prev.at || 0) < BASH_MTIME_WINDOW_MS) return false;
+        try {
+          fs.unlinkSync(claimFile);
+        } catch {
+          return false;
+        }
+      }
     }
-    const fd = fs.openSync(claimFile, 'w');
-    try {
-      fs.writeFileSync(fd, JSON.stringify({ toolCallId, at: Date.now() }));
-    } finally {
-      fs.closeSync(fd);
-    }
-    return true;
+    return false;
   } catch {
     return true;
   }
@@ -455,6 +472,6 @@ async function main() {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   main();
 }
